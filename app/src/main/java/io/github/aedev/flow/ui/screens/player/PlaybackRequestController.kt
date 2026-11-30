@@ -106,7 +106,7 @@ internal class PlaybackRequestController(
             if (
                 YouTubeBanRuntime.isBannedNow() &&
                 !LocalMediaIds.isLocal(video.id) &&
-                playerManager.localCopySource?.localCopyPath(video.id) == null
+                !playerManager.isCurrentPlaybackLocalOrOffline()
             ) {
                 val bannedMsg = context.getString(R.string.error_youtube_banned)
                 loads.cancel(invalidateToken = true)

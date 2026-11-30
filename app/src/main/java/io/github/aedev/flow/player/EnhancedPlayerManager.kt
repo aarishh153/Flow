@@ -2694,7 +2694,7 @@ class EnhancedPlayerManager private constructor() {
     fun isCurrentPlaybackLocalOrOffline(): Boolean {
         if (currentLocalFilePath != null) return true
         val id = currentVideoId ?: return false
-        return LocalMediaIds.isLocal(id) || localCopySource?.localCopyPath(id) != null
+        return LocalMediaIds.isLocal(id)
     }
 
     fun pauseForYouTubeBan(message: String) {
