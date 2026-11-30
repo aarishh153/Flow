@@ -79,6 +79,7 @@ class BackupRulesTest {
             "downloads",
             "animated_artwork",
             "playback_errors",
+            "playback_quiet_window",
             "flow_file_tombstones",
             "music_home_cache_prefs",
         )
