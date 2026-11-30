@@ -3,6 +3,7 @@ package io.github.aedev.flow.player.error
 import android.content.Context
 import android.util.Log
 import io.github.aedev.flow.R
+import io.github.aedev.flow.data.wellbeing.YouTubeBannedException
 import io.github.aedev.flow.network.appTrafficUsesVpn
 import io.github.aedev.flow.player.stream.PlaybackBlock
 import io.github.aedev.flow.player.stream.PlaybackBlockedException
@@ -57,6 +58,15 @@ object VideoErrorMapper {
         Log.w(TAG, "Mapping error for video=$videoId: ${throwable?.javaClass?.simpleName}: ${throwable?.message}")
 
         return when {
+            throwable is YouTubeBannedException -> {
+                VideoError(
+                    message = context.getString(R.string.error_youtube_banned),
+                    hint = null,
+                    isRetryable = false,
+                    isUserActionable = false,
+                )
+            }
+
             throwable != null && specificRefusal(throwable) != null -> {
                 refusalError(context, specificRefusal(throwable)!!)
             }

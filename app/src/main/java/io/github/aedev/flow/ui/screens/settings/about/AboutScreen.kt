@@ -1,7 +1,10 @@
 package io.github.aedev.flow.ui.screens.settings.about
 
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +29,8 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,7 +55,10 @@ import io.github.aedev.flow.ui.components.settings.nav
 import io.github.aedev.flow.ui.screens.settings.index.AboutIndex
 import io.github.aedev.flow.ui.screens.settings.index.DestinationIndex
 
-private enum class AboutDialog { CHANGELOG, DEVICE, NOTICES }
+private enum class AboutDialog { CHANGELOG, DEVICE, NOTICES, QUIET_SCHEDULE }
+
+private const val SECRET_TAP_COUNT = 7
+private const val SECRET_TAP_WINDOW_MS = 2_000L
 
 private const val WEBSITE_URL = "https://flow-tube.org"
 private const val GITHUB_URL = "https://github.com/Flow-Tube/Flow"
@@ -81,7 +89,7 @@ internal fun AboutScreen(
         onBack = onBack,
         highlight = highlight,
     ) {
-        item("about.header") { AboutHeader() }
+        item("about.header") { AboutHeader(onUnlockSecretSchedule = { dialog = AboutDialog.QUIET_SCHEDULE }) }
         group(key = "about.creator") {
             row(AboutIndex.creator.key) { shape -> CreatorRow(shape = shape, onClick = { open(CREATOR_URL) }) }
         }
@@ -118,14 +126,17 @@ internal fun AboutScreen(
         AboutDialog.CHANGELOG -> ChangelogSheet(onDismiss = { dialog = null })
         AboutDialog.DEVICE -> DeviceInfoDialog(onDismiss = { dialog = null })
         AboutDialog.NOTICES -> NoticesDialog(onDismiss = { dialog = null })
+        AboutDialog.QUIET_SCHEDULE -> QuietScheduleDialog(onDismiss = { dialog = null })
         null -> Unit
     }
 }
 
 @Composable
-private fun AboutHeader() {
+private fun AboutHeader(onUnlockSecretSchedule: () -> Unit) {
     val context = LocalContext.current
     val unknown = stringResource(R.string.unknown)
+    var versionTapCount by remember { mutableIntStateOf(0) }
+    var lastVersionTapAt by remember { mutableLongStateOf(0L) }
     val version =
         remember {
             runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }
@@ -152,6 +163,19 @@ private fun AboutHeader() {
             text = stringResource(R.string.v_version_template, version?.first ?: unknown, version?.second ?: "0"),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier =
+                Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    val now = SystemClock.elapsedRealtime()
+                    versionTapCount = if (now - lastVersionTapAt <= SECRET_TAP_WINDOW_MS) versionTapCount + 1 else 1
+                    lastVersionTapAt = now
+                    if (versionTapCount >= SECRET_TAP_COUNT) {
+                        versionTapCount = 0
+                        onUnlockSecretSchedule()
+                    }
+                },
         )
     }
 }

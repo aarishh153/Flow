@@ -26,6 +26,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.session.MediaSession
 import dagger.hilt.android.EntryPointAccessors
+import io.github.aedev.flow.R
 import io.github.aedev.flow.data.local.DEFAULT_VIDEO_STABLE_VOLUME
 import io.github.aedev.flow.data.local.PlayerPreferences
 import io.github.aedev.flow.data.local.SponsorBlockAction
@@ -35,6 +36,7 @@ import io.github.aedev.flow.data.model.SponsorBlockSegment
 import io.github.aedev.flow.data.model.Video
 import io.github.aedev.flow.data.repository.WatchRelatedPages
 import io.github.aedev.flow.data.repository.YouTubeRepository
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
 import io.github.aedev.flow.innertube.YouTube
 import io.github.aedev.flow.innertube.models.response.PlayerResponse
 import io.github.aedev.flow.player.analytics.PlaybackAnalyticsLogger
@@ -1162,6 +1164,12 @@ class EnhancedPlayerManager private constructor() {
                     playWhenReady: Boolean,
                     reason: Int,
                 ) {
+                    if (playWhenReady && YouTubeBanRuntime.isBannedNow() && !isCurrentPlaybackLocalOrOffline()) {
+                        val msg = bannedMessage()
+                        pauseForYouTubeBan(msg)
+                        YouTubeBanRuntime.emitWarning(msg)
+                        return
+                    }
                     _playerState.value = _playerState.value.copy(playWhenReady = playWhenReady)
                     autoNextLog("onPlayWhenReadyChanged playWhenReady=$playWhenReady reason=$reason")
                 }
@@ -1313,6 +1321,16 @@ class EnhancedPlayerManager private constructor() {
         preferredVideoCodecKey = preferredVideoCodec
         currentLocalFilePath = localFilePath
         if (localFilePath != null) configureTrackSelectorForLocalFile()
+        if (
+            localFilePath == null &&
+            !LocalMediaIds.isLocal(videoId) &&
+            localCopySource?.localCopyPath(videoId) == null &&
+            YouTubeBanRuntime.isBannedNow()
+        ) {
+            currentVideoId = videoId
+            pauseForYouTubeBan(bannedMessage())
+            return
+        }
         currentSabrInfo = StableVolumeVariants.sabr(sabrInfo, itAudioFormats, stableVolume)
         sabrPreferred = preferSabr
         innerTubeVideoFormats = itVideoFormats
@@ -2252,6 +2270,11 @@ class EnhancedPlayerManager private constructor() {
                         return@launch
                     }
 
+                    if (!LocalMediaIds.isLocal(video.id) && YouTubeBanRuntime.isBannedNow()) {
+                        pauseForYouTubeBan(bannedMessage())
+                        return@launch
+                    }
+
                     val extractionDeferred =
                         async(Dispatchers.IO) {
                             try {
@@ -2668,7 +2691,40 @@ class EnhancedPlayerManager private constructor() {
 
     // ===== Playback Controls =====
 
+    fun isCurrentPlaybackLocalOrOffline(): Boolean {
+        if (currentLocalFilePath != null) return true
+        val id = currentVideoId ?: return false
+        return LocalMediaIds.isLocal(id) || localCopySource?.localCopyPath(id) != null
+    }
+
+    fun pauseForYouTubeBan(message: String) {
+        if (!isOnMainThread()) {
+            mainHandler.post { pauseForYouTubeBan(message) }
+            return
+        }
+        autoplayJob?.cancel()
+        autoplayJob = null
+        releaseAdvanceWakeLock()
+        clearAutoplayCountdownInternal()
+        player?.pause()
+        _playerState.value =
+            _playerState.value.copy(
+                isPlaying = false,
+                playWhenReady = false,
+                isBuffering = false,
+                error = message,
+            )
+    }
+
+    private fun bannedMessage(): String = appContext?.getString(R.string.error_youtube_banned) ?: "YouTube banned"
+
     fun play() {
+        if (YouTubeBanRuntime.isBannedNow() && !isCurrentPlaybackLocalOrOffline()) {
+            val msg = bannedMessage()
+            pauseForYouTubeBan(msg)
+            YouTubeBanRuntime.emitWarning(msg)
+            return
+        }
         startPausedVideoId = null
         if (audioOnlyMode.needsVideoRestore) {
             restoreVideoOutput()
@@ -2907,6 +2963,12 @@ class EnhancedPlayerManager private constructor() {
     }
 
     fun replay() {
+        if (YouTubeBanRuntime.isBannedNow() && !isCurrentPlaybackLocalOrOffline()) {
+            val msg = bannedMessage()
+            pauseForYouTubeBan(msg)
+            YouTubeBanRuntime.emitWarning(msg)
+            return
+        }
         // The countdown keeps running behind a replay otherwise and switches video mid-way through it.
         if (autoplayCountdownController.stop()) releaseAdvanceWakeLock()
         player?.let { exoPlayer ->

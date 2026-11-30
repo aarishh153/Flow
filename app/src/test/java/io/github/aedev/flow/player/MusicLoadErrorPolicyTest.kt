@@ -2,6 +2,7 @@ package io.github.aedev.flow.player
 
 import androidx.media3.common.C
 import com.google.common.truth.Truth.assertThat
+import io.github.aedev.flow.data.wellbeing.YouTubeBannedException
 import io.github.aedev.flow.player.stream.PlaybackBlock
 import io.github.aedev.flow.player.stream.PlaybackBlockedException
 import io.github.aedev.flow.player.stream.VideoUnavailableException
@@ -52,6 +53,7 @@ class MusicLoadErrorPolicyTest {
     fun `a song gone from every client or a resolve out of time is not retried by the loader`() {
         assertThat(MusicLoadErrorPolicy.isUnretryableResolve(IOException(VideoUnavailableException("abc")))).isTrue()
         assertThat(MusicLoadErrorPolicy.isUnretryableResolve(MusicResolveTimeoutException("abc", 30_000L))).isTrue()
+        assertThat(MusicLoadErrorPolicy.isUnretryableResolve(IOException(YouTubeBannedException()))).isTrue()
         assertThat(MusicLoadErrorPolicy.isUnretryableResolve(IOException("Failed to resolve stream"))).isFalse()
         assertThat(MusicLoadErrorPolicy.isUnretryableResolve(IOException(UnknownHostException("www.youtube.com")))).isFalse()
     }

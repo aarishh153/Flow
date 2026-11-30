@@ -14,6 +14,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +38,7 @@ import io.github.aedev.flow.R
 import io.github.aedev.flow.data.local.PlayerPreferences
 import io.github.aedev.flow.data.model.toVideo
 import io.github.aedev.flow.data.shorts.queue.ShortsQueueSource
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
 import io.github.aedev.flow.player.GlobalPlayerState
 import io.github.aedev.flow.player.shorts.ShortsPlayerPool
 import io.github.aedev.flow.ui.components.shared.CommentSortFilter
@@ -86,6 +88,16 @@ fun ShortsScreen(
     val shareVideo = rememberVideoShareAction()
 
     val isInPip by GlobalPlayerState.isInPipMode.collectAsState()
+    val isYouTubeBanned by YouTubeBanRuntime.isBanned.collectAsState()
+    val bannedMessage = stringResource(R.string.error_youtube_banned)
+
+    LaunchedEffect(isYouTubeBanned) {
+        if (isYouTubeBanned) {
+            ShortsPlayerPool.getInstance().pauseAll()
+        } else if (uiState.shorts.isEmpty() && uiState.error == bannedMessage) {
+            viewModel.retry(source)
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
@@ -160,6 +172,18 @@ fun ShortsScreen(
         val screenSheetOpen = showCommentsSheet || showDescriptionSheet || settingsSheet.isOpen || settingsSheet.downloadVideo != null
 
         when {
+            isYouTubeBanned -> {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.surface,
+                ) {
+                    FlowErrorState(
+                        error = bannedMessage,
+                        onRetry = { viewModel.retry(source) },
+                    )
+                }
+            }
+
             uiState.isLoading && uiState.shorts.isEmpty() -> {
                 FlowLoadingIndicator()
             }
@@ -343,7 +367,7 @@ fun ShortsScreen(
         }
 
         ShortsTopBar(
-            visible = uiState.shorts.isNotEmpty() && !isInPip,
+            visible = !isYouTubeBanned && uiState.shorts.isNotEmpty() && !isInPip,
             showBackButton = source != ShortsQueueSource.Feed,
             onBack = onBack,
             modifier = Modifier.align(Alignment.TopCenter),

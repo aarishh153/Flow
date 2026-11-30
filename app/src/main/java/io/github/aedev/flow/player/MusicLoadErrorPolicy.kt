@@ -4,7 +4,9 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import io.github.aedev.flow.data.wellbeing.YouTubeBannedException
 import io.github.aedev.flow.player.stream.PlaybackBlock
+import io.github.aedev.flow.data.wellbeing.YouTubeBannedException
 import io.github.aedev.flow.player.stream.PlaybackBlockedException
 import io.github.aedev.flow.player.stream.VideoUnavailableException
 import io.github.aedev.flow.utils.MusicResolveTimeoutException
@@ -62,9 +64,11 @@ internal class MusicLoadErrorPolicy(
 
         fun isUnavailable(error: Throwable): Boolean = causes(error).any { it is VideoUnavailableException }
 
+        fun isYouTubeBanned(error: Throwable): Boolean = causes(error).any { it is YouTubeBannedException }
+
         fun isUnretryableResolve(error: Throwable): Boolean =
             viewerBlockOf(error) != null ||
-                causes(error).any { it is VideoUnavailableException || it is MusicResolveTimeoutException }
+                causes(error).any { it is VideoUnavailableException || it is MusicResolveTimeoutException || it is YouTubeBannedException }
 
         /** Why YouTube refused this viewer the song, when no retry can change the answer. */
         fun viewerBlockOf(error: Throwable): PlaybackBlock? =

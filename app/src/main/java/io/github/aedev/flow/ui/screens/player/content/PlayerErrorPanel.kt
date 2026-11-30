@@ -44,6 +44,7 @@ internal fun PlayerErrorPanel(
     context: Context,
     onRetryClick: () -> Unit,
     onResetSession: (() -> Unit)? = null,
+    isBanned: Boolean = false,
 ) {
     Surface(
         modifier =
@@ -58,6 +59,24 @@ internal fun PlayerErrorPanel(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (isBanned) {
+                Text(
+                    text = stringResource(R.string.error_youtube_banned),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Button(
+                    onClick = onRetryClick,
+                    colors = errorButtonColors(),
+                    shape = MaterialTheme.shapes.small,
+                    contentPadding = ButtonPadding,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    PanelButtonContent(Icons.Rounded.Refresh, stringResource(R.string.retry), FontWeight.SemiBold)
+                }
+                return@Column
+            }
             if (!errorHint.isNullOrBlank()) {
                 Text(
                     text = errorHint,

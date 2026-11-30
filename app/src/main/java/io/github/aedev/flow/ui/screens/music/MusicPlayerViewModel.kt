@@ -30,6 +30,7 @@ import io.github.aedev.flow.data.newmusic.MusicArtistLookup
 import io.github.aedev.flow.data.recommendation.music.MusicBrainEngine
 import io.github.aedev.flow.data.recommendation.music.onRepeatShelf
 import io.github.aedev.flow.data.scrobble.Scrobbler
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
 import io.github.aedev.flow.player.EnhancedMusicPlayerManager
 import io.github.aedev.flow.player.PlaybackTarget
 import io.github.aedev.flow.ui.components.music.sheet.resolveTrackArtists
@@ -248,6 +249,28 @@ class MusicPlayerViewModel
                     _uiState.update { it.copy(isRadioLoading = loading) }
                 }
             }
+
+            viewModelScope.launch {
+                YouTubeBanRuntime.isBanned.collect { banned ->
+                    val bannedMsg = context.getString(R.string.error_youtube_banned)
+                    if (banned) {
+                        val track = _uiState.value.currentTrack ?: return@collect
+                        if (!isLocalMediaId(track.videoId)) {
+                            val offline =
+                                EnhancedMusicPlayerManager.isTrackKnownOffline(track.videoId) ||
+                                    downloadManager.isCachedForOffline(track.videoId) ||
+                                    downloadManager.isDownloaded(track.videoId)
+                            if (!offline && YouTubeBanRuntime.isBannedNow()) {
+                                loadTrackJob?.cancel()
+                                EnhancedMusicPlayerManager.pause()
+                                _uiState.update { it.copy(isLoading = false, error = bannedMsg) }
+                            }
+                        }
+                    } else if (_uiState.value.error == bannedMsg && bannedMsg.isNotEmpty()) {
+                        _uiState.update { it.copy(error = null) }
+                    }
+                }
+            }
         }
 
         private var favoriteJob: Job? = null
@@ -346,6 +369,17 @@ class MusicPlayerViewModel
                     val finalSourceName = musicSourceLabel(context, displaySourceName, track)
                     val activeQueue = if (queue.isNotEmpty()) queue else listOf(track)
                     val localUriOverrides = playStart.downloadedUris(activeQueue)
+                    val isOffline =
+                        localUriOverrides.containsKey(track.videoId) ||
+                            downloadManager.isCachedForOffline(track.videoId) ||
+                            downloadManager.isDownloaded(track.videoId)
+                    if (!isOffline && YouTubeBanRuntime.isBannedNow()) {
+                        val bannedMsg = context.getString(R.string.error_youtube_banned)
+                        EnhancedMusicPlayerManager.pause()
+                        EnhancedMusicPlayerManager.showPlaybackWarning(bannedMsg)
+                        _uiState.update { it.copy(isLoading = false, error = bannedMsg) }
+                        return@launch
+                    }
                     val startPositionMs = playStart.resumePosition(track)
 
                     // ─── PHASE 1: Instant start ───────────────────────────────────────────

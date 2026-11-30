@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.aedev.flow.R
 import io.github.aedev.flow.data.engagement.FeedInvalidationBus
 import io.github.aedev.flow.data.engagement.VideoEngagementUseCase
 import io.github.aedev.flow.data.local.*
@@ -20,6 +21,7 @@ import io.github.aedev.flow.data.transcript.TranscriptRepository
 import io.github.aedev.flow.data.video.AutoDownloadTrigger
 import io.github.aedev.flow.data.video.VideoDownloadManager
 import io.github.aedev.flow.data.video.VideoQueueStore
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
 import io.github.aedev.flow.di.IoDispatcher
 import io.github.aedev.flow.di.NetworkIoDispatcher
 import io.github.aedev.flow.innertube.pages.VideoCommentSort
@@ -41,6 +43,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 private const val QUEUE_SAVE_DEBOUNCE_MS = 1_000L
@@ -253,6 +256,34 @@ class VideoPlayerViewModel
 
             settings.collectAutoplayPreference()
             upcomingPremiere.collectReminderState()
+
+            YouTubeBanRuntime.isBanned
+                .onEach { banned ->
+                    val bannedMsg = context.getString(R.string.error_youtube_banned)
+                    if (banned) {
+                        val videoId = _uiState.value.cachedVideo?.id ?: return@onEach
+                        if (!LocalMediaIds.isLocal(videoId) && !playerManager.isCurrentPlaybackLocalOrOffline()) {
+                            val hasOfflineCopy =
+                                withContext(ioDispatcher) {
+                                    videoDownloadManager.localCopyPath(videoId) != null
+                                }
+                            if (!hasOfflineCopy && YouTubeBanRuntime.isBannedNow()) {
+                                loads.cancel(invalidateToken = true)
+                                playerManager.pauseForYouTubeBan(bannedMsg)
+                                _uiState.update {
+                                    it.copy(
+                                        isLoading = false,
+                                        error = bannedMsg,
+                                        errorHint = null,
+                                        errorOffersSessionReset = false,
+                                    )
+                                }
+                            }
+                        }
+                    } else if (_uiState.value.cachedVideo != null && _uiState.value.error == bannedMsg && bannedMsg.isNotEmpty()) {
+                        requests.retryLoadVideo(reuseLoadedStreams = true)
+                    }
+                }.launchIn(viewModelScope)
         }
 
         fun resumeRestoredSession(stayMini: Boolean = false) = presence.resumeRestoredSession(stayMini)

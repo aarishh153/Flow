@@ -35,6 +35,7 @@ import io.github.aedev.flow.notification.BackgroundCheckScheduler
 import io.github.aedev.flow.notification.BreakReminderTimer
 import io.github.aedev.flow.notification.DailyLimitGuard
 import io.github.aedev.flow.notification.NotificationHelper
+import io.github.aedev.flow.notification.YouTubeBanGuard
 import io.github.aedev.flow.platform.memory.DeviceTier
 import io.github.aedev.flow.platform.memory.HeapSampler
 import io.github.aedev.flow.player.GlobalPlayerState
@@ -113,6 +114,9 @@ class FlowApplication :
     lateinit var dailyLimitGuard: DailyLimitGuard
 
     @Inject
+    lateinit var youTubeBanGuard: YouTubeBanGuard
+
+    @Inject
     lateinit var appLock: AppLock
 
     @Inject
@@ -160,6 +164,7 @@ class FlowApplication :
         linkedForeground.install()
         breakReminderTimer.install()
         dailyLimitGuard.install()
+        youTubeBanGuard.install()
         appLock.install()
         playlistDownloadFollower.install()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

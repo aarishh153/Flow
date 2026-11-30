@@ -21,6 +21,7 @@ import io.github.aedev.flow.data.local.QueuePersistence
 import io.github.aedev.flow.data.localmedia.LocalMediaIds
 import io.github.aedev.flow.data.music.model.MusicArtist
 import io.github.aedev.flow.data.music.model.MusicTrack
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
 import io.github.aedev.flow.player.error.PlayerDiagnostics
 import io.github.aedev.flow.player.musicvideo.MusicVideoItems
 import io.github.aedev.flow.player.musicvideo.MusicVideoPlanner
@@ -256,13 +257,21 @@ object EnhancedMusicPlayerManager {
         }
     }
 
-    suspend fun resolveStreamUrl(videoId: String): String? =
-        try {
+    suspend fun resolveStreamUrl(videoId: String): String? {
+        if (YouTubeBanRuntime.isBannedNow()) return null
+        return try {
             MusicPlayerUtils.playerResponseForPlayback(videoId).getOrNull()?.streamUrl
         } catch (e: Exception) {
             Log.e("EnhancedMusicPlayer", "Error resolving URL for $videoId", e)
             null
         }
+    }
+
+    fun isTrackKnownOffline(videoId: String): Boolean = LocalMediaIds.isLocal(videoId) || playerItemFiles.containsKey(videoId)
+
+    private suspend fun isTrackOffline(videoId: String): Boolean = isTrackKnownOffline(videoId) || isDownloaded(videoId)
+
+    private fun bannedMessage(): String = appContext?.getString(R.string.error_youtube_banned) ?: "YouTube banned"
 
     /** Whether a song plays from its download, whose stream then needs no warming. */
     private var isDownloaded: suspend (videoId: String) -> Boolean = { false }
@@ -950,11 +959,21 @@ object EnhancedMusicPlayerManager {
             player?.let { p ->
                 if (p.mediaItemCount == 0 && _currentTrack.value != null) {
                     _currentTrack.value?.let { track ->
-                        _playerEvents.emit(PlayerEvent.RequestPlayTrack(track))
+                        if (YouTubeBanRuntime.isBannedNow() && !isTrackOffline(track.videoId)) {
+                            showPlaybackWarning(bannedMessage())
+                        } else {
+                            _playerEvents.emit(PlayerEvent.RequestPlayTrack(track))
+                        }
                     }
                 } else if (Util.shouldShowPlayButton(p)) {
-                    // Not isPlaying: while the next song buffers under a skip fade, the old song is still heard.
-                    p.play()
+                    val trackId = _currentTrack.value?.videoId
+                    if (trackId != null && YouTubeBanRuntime.isBannedNow() && !isTrackOffline(trackId)) {
+                        p.pause()
+                        showPlaybackWarning(bannedMessage())
+                    } else {
+                        // Not isPlaying: while the next song buffers under a skip fade, the old song is still heard.
+                        p.play()
+                    }
                 } else {
                     p.pause()
                 }
@@ -1366,6 +1385,12 @@ object EnhancedMusicPlayerManager {
     fun play() {
         PlaybackTarget.current?.let { return it.command("play") }
         scope.launch {
+            val trackId = _currentTrack.value?.videoId
+            if (trackId != null && YouTubeBanRuntime.isBannedNow() && !isTrackOffline(trackId)) {
+                player?.pause()
+                showPlaybackWarning(bannedMessage())
+                return@launch
+            }
             player?.let { p ->
                 // A followed session is loaded but stopped until it plays here.
                 if (p.playbackState == Player.STATE_IDLE) p.prepare()

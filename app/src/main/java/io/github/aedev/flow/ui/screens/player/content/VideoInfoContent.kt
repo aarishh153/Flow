@@ -73,6 +73,7 @@ internal fun VideoInfoContent(
             context = context,
             onRetryClick = { viewModel.retryLoadVideo() },
             onResetSession = if (uiState.errorOffersSessionReset) ({ viewModel.resetSessionAndRetry() }) else null,
+            isBanned = uiState.error == stringResource(R.string.error_youtube_banned),
         )
     }
 

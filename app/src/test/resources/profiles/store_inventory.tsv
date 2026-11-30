@@ -30,6 +30,7 @@ prefs_datastore	now_playing_widget	main:widget/core/state/NowPlayingState.kt	DEV
 prefs_datastore	animated_artwork	main:data/music/artwork/AnimatedArtworkCache.kt	DEVICE	-	Album to artwork-loop lookup; not personal.
 prefs_datastore	playback_errors	main:player/error/PlaybackErrorLog.kt	DEVICE	-	Latest music playback failures for diagnostics; song ids and error codes.
 prefs_datastore	downloads	main:data/music/DownloadManager.kt	DEVICE	-	Legacy downloaded-track list and its Room migration marker.
+prefs_datastore	playback_quiet_window	main:data/wellbeing/YouTubeBanStore.kt	DEVICE	-	Device-wide quiet window schedule for YouTube playback restriction.
 factory_datastore	every safePreferencesDataStore	main:data/local/SafeDataStore.kt	DEVICE	-	The one wrapper every preferences store goes through; each call states its scope and ProfileFiles picks the file.
 shared_prefs	youtube_identity	main:utils/potoken/VisitorIdentityStore.kt	PROFILE	identity	Visitor data per profile; Default keeps the name, others get youtube_identity_<id>.
 shared_prefs	flow_prefs	main:utils/potoken/VisitorIdentityStore.kt	DEVICE	-	Only deletes the legacy visitor keys.

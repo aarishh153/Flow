@@ -15,6 +15,7 @@ import androidx.media3.session.MediaSession
 import io.github.aedev.flow.data.local.DEFAULT_VIDEO_VOLUME_NORMALIZATION
 import io.github.aedev.flow.data.local.PlayerPreferences
 import io.github.aedev.flow.data.model.ShortVideo
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
 import io.github.aedev.flow.player.audio.LoudnessGain
 import io.github.aedev.flow.player.datasource.YouTubeHttpDataSource
 import io.github.aedev.flow.player.stream.ResolvedCaption
@@ -333,13 +334,14 @@ class ShortsPlayerPool private constructor() {
         preparePlayerInternal(player, streams)
 
         // Set playback state
+        val effectivePlay = shouldPlay && !YouTubeBanRuntime.isBannedNow()
         player.setPlaybackSpeed(basePlaybackSpeed)
-        player.playWhenReady = shouldPlay
+        player.playWhenReady = effectivePlay
         player.repeatMode = repeatMode()
 
-        if (shouldPlay) _currentVideoId.value = videoId
+        if (effectivePlay) _currentVideoId.value = videoId
         // Only the reel on screen takes audio focus; the buffering neighbours must not.
-        player.setAudioAttributes(MovieAudio, shouldPlay)
+        player.setAudioAttributes(MovieAudio, effectivePlay)
         showCaptions()
     }
 
@@ -364,9 +366,10 @@ class ShortsPlayerPool private constructor() {
 
             if (isTarget) {
                 if (ShortsSlotRules.isOwnedBy(slots.ownerIndices[i], slots.videoIds[i], index, videoId)) {
-                    player.playWhenReady = true
+                    val allowPlay = !YouTubeBanRuntime.isBannedNow()
+                    player.playWhenReady = allowPlay
                     player.setPlaybackSpeed(basePlaybackSpeed)
-                    player.setAudioAttributes(MovieAudio, true)
+                    player.setAudioAttributes(MovieAudio, allowPlay)
                     _currentVideoId.value = slots.videoIds[i]
                 } else {
                     // The slot still holds another short until prepare() swaps it; it must not play meanwhile.
@@ -505,6 +508,10 @@ class ShortsPlayerPool private constructor() {
     private fun findActivePlayer(): ExoPlayer? = ownedPlayer(activeIndex, activeVideoId)
 
     fun play() {
+        if (YouTubeBanRuntime.isBannedNow()) {
+            pauseAll()
+            return
+        }
         findActivePlayer()?.let { player ->
             player.setPlaybackSpeed(basePlaybackSpeed)
             player.playWhenReady = true
@@ -516,6 +523,10 @@ class ShortsPlayerPool private constructor() {
     }
 
     fun togglePlayPause() {
+        if (YouTubeBanRuntime.isBannedNow()) {
+            pauseAll()
+            return
+        }
         val player = findActivePlayer() ?: return
         player.playWhenReady = !player.playWhenReady
     }

@@ -5574,4 +5574,11 @@
     <string name="search_instead_for">Search instead for %1$s</string>
     <string name="search_did_you_mean">Did you mean %1$s</string>
     <string name="search_age_check_music_results">YouTube asks to sign in for this search. Showing results from YouTube Music.</string>
+    <string name="error_youtube_banned" translatable="false">YouTube banned</string>
+    <string name="quiet_window_title">Playback schedule</string>
+    <string name="quiet_window_enabled">Restrict YouTube playback</string>
+    <string name="quiet_window_summary">Blocks YouTube videos, Shorts, and Music during this window</string>
+    <string name="quiet_window_start">Start time</string>
+    <string name="quiet_window_end">End time</string>
+    <string name="quiet_window_reset">Reset</string>
 </resources>

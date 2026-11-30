@@ -33,6 +33,7 @@ env:
 jobs:
   checks:
     name: Checks
+    if: github.repository == 'Flow-Tube/Flow'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -81,6 +82,7 @@ jobs:
 
   tests:
     name: Unit tests
+    if: github.repository == 'Flow-Tube/Flow'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -124,6 +126,7 @@ jobs:
 
   lint:
     name: Lint
+    if: github.repository == 'Flow-Tube/Flow'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -167,6 +170,7 @@ jobs:
   # "Build APK" is the required status check in the Protect Main ruleset.
   build:
     name: Build APK
+    if: github.repository == 'Flow-Tube/Flow'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 

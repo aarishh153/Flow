@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.aedev.flow.R
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
 import io.github.aedev.flow.player.EnhancedPlayerManager
 import io.github.aedev.flow.ui.components.videoplayer.MiniPlayerControls
 import io.github.aedev.flow.ui.components.videoplayer.MiniPlayerCountdown
@@ -37,6 +38,7 @@ internal fun MiniPlayerSlot(
     val playerSheetState = session.sheetState
     val playerManager = remember { EnhancedPlayerManager.getInstance() }
     val countdown by playerManager.autoplayCountdown.collectAsStateWithLifecycle()
+    val bannedMessage = stringResource(R.string.error_youtube_banned)
 
     Box(modifier = Modifier.fillMaxSize()) {
         val currentSizeScale = playerSheetState.miniSizeScale.targetValue
@@ -55,7 +57,11 @@ internal fun MiniPlayerSlot(
             showNextPrevControls = miniPlayerShowNextPrevControls,
             sizeScale = currentSizeScale,
             onPlayPause = {
-                if (playerUiState.isRestoredSession) {
+                val wantsPlay = playerUiState.isRestoredSession || playerState.hasEnded || !playerState.playWhenReady
+                if (wantsPlay && YouTubeBanRuntime.isBannedNow() && !playerManager.isCurrentPlaybackLocalOrOffline()) {
+                    playerManager.pauseForYouTubeBan(bannedMessage)
+                    YouTubeBanRuntime.emitWarning(bannedMessage)
+                } else if (playerUiState.isRestoredSession) {
                     playerViewModel.resumeRestoredSession(stayMini = true)
                 } else if (playerState.hasEnded) {
                     playerManager.replay()

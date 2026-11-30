@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import io.github.aedev.flow.data.subscriptions.refreshSubscriptionsAtStartup
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
 import io.github.aedev.flow.player.DeepFlowManager
 import io.github.aedev.flow.player.EnhancedMusicPlayerManager
 import io.github.aedev.flow.player.SleepTimerManager
@@ -54,6 +55,16 @@ internal fun FlowAppSideEffects(
 
     LaunchedEffect(snackbarHostState) {
         EnhancedMusicPlayerManager.playbackWarnings.collectLatest { message ->
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Long,
+            )
+        }
+    }
+
+    LaunchedEffect(snackbarHostState) {
+        YouTubeBanRuntime.warnings.collectLatest { message ->
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(
                 message = message,

@@ -2,10 +2,12 @@ package io.github.aedev.flow.ui.screens.player
 
 import android.content.Context
 import android.util.Log
+import io.github.aedev.flow.R
 import io.github.aedev.flow.data.local.PlayerPreferences
 import io.github.aedev.flow.data.localmedia.LocalMediaIds
 import io.github.aedev.flow.data.model.Video
 import io.github.aedev.flow.data.video.AutoDownloadTrigger
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
 import io.github.aedev.flow.player.EnhancedMusicPlayerManager
 import io.github.aedev.flow.player.EnhancedPlayerManager
 import io.github.aedev.flow.player.GlobalPlayerState
@@ -56,6 +58,23 @@ internal class PlaybackRequestController(
 
     suspend fun onPlayerStateChanged(playerState: EnhancedPlayerState) {
         uiState.update { it.mirrorPlayerState(playerState) }
+        val bannedError = playerState.error
+        if (
+            bannedError != null &&
+            YouTubeBanRuntime.isBannedNow() &&
+            !playerManager.isCurrentPlaybackLocalOrOffline() &&
+            playerState.currentVideoId == uiState.value.cachedVideo?.id
+        ) {
+            uiState.update {
+                it.copy(
+                    isLoading = false,
+                    error = bannedError,
+                    errorHint = null,
+                    errorOffersSessionReset = false,
+                )
+            }
+            return
+        }
 
         // A video that prepares successfully is not unplayable, whatever a past failure said.
         playerState.currentVideoId
@@ -84,7 +103,25 @@ internal class PlaybackRequestController(
         val isMiniPlayerCollapsed =
             GlobalPlayerState.miniPlayerExpansionState.value == MiniPlayerExpansionState.COLLAPSED
         if (uiState.value.shouldReopenInsteadOfPlaying(video.id, playerManager.playerState.value, isMiniPlayerCollapsed)) {
-            startPositionMs?.let(playerManager::seekTo)
+            if (
+                YouTubeBanRuntime.isBannedNow() &&
+                !LocalMediaIds.isLocal(video.id) &&
+                playerManager.localCopySource?.localCopyPath(video.id) == null
+            ) {
+                val bannedMsg = context.getString(R.string.error_youtube_banned)
+                loads.cancel(invalidateToken = true)
+                playerManager.pauseForYouTubeBan(bannedMsg)
+                uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        error = bannedMsg,
+                        errorHint = null,
+                        errorOffersSessionReset = false,
+                    )
+                }
+            } else {
+                startPositionMs?.let(playerManager::seekTo)
+            }
             presence.showVideoPlayer()
             _expandPlayerRequest.tryEmit(Unit)
             return

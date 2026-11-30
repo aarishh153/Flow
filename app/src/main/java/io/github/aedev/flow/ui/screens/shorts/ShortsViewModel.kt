@@ -33,6 +33,7 @@ import io.github.aedev.flow.data.shorts.queue.ShortsQueueChange
 import io.github.aedev.flow.data.shorts.queue.ShortsQueueController
 import io.github.aedev.flow.data.shorts.queue.ShortsQueueLoaderFactory
 import io.github.aedev.flow.data.shorts.queue.ShortsQueueSource
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
 import io.github.aedev.flow.data.shorts.queue.openAtVideoId
 import io.github.aedev.flow.data.stats.LedgerAction
 import io.github.aedev.flow.data.stats.VideoStatsRecorder
@@ -156,6 +157,13 @@ class ShortsViewModel
          * ViewModel a new source rather than a new ViewModel.
          */
         fun load(source: ShortsQueueSource) {
+            if (YouTubeBanRuntime.isBannedNow()) {
+                loadJob?.cancel()
+                queue = null
+                loadedSource = source
+                _uiState.value = ShortsUiState(isLoading = false, error = context.getString(R.string.error_youtube_banned))
+                return
+            }
             if (source == loadedSource && (queue != null || _uiState.value.isLoading)) return
             loadJob?.cancel()
             loadedSource = source
@@ -273,6 +281,7 @@ class ShortsViewModel
             targetHeight: Int,
             preferredAudioLanguage: String,
         ): ShortPlaybackStreams? {
+            if (YouTubeBanRuntime.isBannedNow()) return null
             val resolved = streams.resolve(videoId, targetHeight, preferredAudioLanguage) ?: return null
             resolved.details?.let { enricher.applyDetails(videoId, it) }
             return resolved

@@ -7,6 +7,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.aedev.flow.data.local.FeedAutoplay
 import io.github.aedev.flow.data.local.PlayerPreferences
 import io.github.aedev.flow.data.local.SeekIndicatorStyle
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
 import io.github.aedev.flow.player.PlaybackTarget
 import io.github.aedev.flow.player.preview.FeedPreviewConditions
 import io.github.aedev.flow.player.preview.FeedPreviewPlayer
@@ -28,7 +29,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -93,17 +93,20 @@ internal class HomePreviewViewModel
 
         @OptIn(ExperimentalCoroutinesApi::class)
         val gate: StateFlow<HomePreviewGateState> =
-            preferences.feedAutoplay
-                .distinctUntilChanged()
-                .flatMapLatest { autoplay ->
-                    if (autoplay == FeedAutoplay.OFF) {
-                        flowOf(HomePreviewSignals(autoplay) to PreviewNetwork(onWifi = false, slow = false))
-                    } else {
-                        signals(autoplay)
-                    }
-                }.map { (signals, network) ->
-                    HomePreviewGateState(open = HomePreviewGate.blockOf(signals) == null, slowNetwork = network.slow)
-                }.distinctUntilChanged()
+            combine(
+                preferences.feedAutoplay
+                    .distinctUntilChanged()
+                    .flatMapLatest { autoplay ->
+                        if (autoplay == FeedAutoplay.OFF) {
+                            flowOf(HomePreviewSignals(autoplay) to PreviewNetwork(onWifi = false, slow = false))
+                        } else {
+                            signals(autoplay)
+                        }
+                    },
+                YouTubeBanRuntime.isBanned,
+            ) { (signals, network), banned ->
+                HomePreviewGateState(open = !banned && HomePreviewGate.blockOf(signals) == null, slowNetwork = network.slow)
+            }.distinctUntilChanged()
                 .onEach { if (!it.open) releasePlayer() }
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(GATE_SUBSCRIPTION_TIMEOUT_MS), HomePreviewGateState())
 

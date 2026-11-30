@@ -17,6 +17,8 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.aedev.flow.data.local.dao.DownloadDao
 import io.github.aedev.flow.data.video.storage.DownloadFiles
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
+import io.github.aedev.flow.data.wellbeing.YouTubeBannedException
 import io.github.aedev.flow.di.DownloadCache
 import io.github.aedev.flow.di.MusicCache
 import io.github.aedev.flow.network.AppProxyManager
@@ -102,7 +104,12 @@ class DownloadUtil
             // A cache read that outlives its span (evicted meanwhile) still holds the music:// uri.
             val networkFactory =
                 ResolvingDataSource.Factory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(okHttpClient))) { dataSpec ->
-                    if (dataSpec.uri.scheme == LocalCopyDataSource.MUSIC_SCHEME) resolveStream(dataSpec) else dataSpec
+                    if (dataSpec.uri.scheme == LocalCopyDataSource.MUSIC_SCHEME) {
+                        if (YouTubeBanRuntime.isBannedNow()) throw YouTubeBannedException()
+                        resolveStream(dataSpec)
+                    } else {
+                        dataSpec
+                    }
                 }
 
             val musicCacheFactory =
@@ -139,6 +146,10 @@ class DownloadUtil
                             downloadCache.removeResource(mediaId)
                         } catch (_: Exception) {
                         }
+                    }
+
+                    if (YouTubeBanRuntime.isBannedNow()) {
+                        throw YouTubeBannedException()
                     }
 
                     try {
@@ -238,6 +249,9 @@ class DownloadUtil
             MusicPlayerUtils.forceRefreshForVideo(mediaId)
             Log.w(TAG, "[Player] $mediaId refused (${StreamDenialClassifier.clientOf(url)}, $kind), resolving a fresh url")
         }
+
+        /** Whether [videoId] has a finished local audio download on disk. */
+        internal fun isDownloadedSong(videoId: String): Boolean = downloadedSongUri(videoId) != null
 
         /** The saved file of a finished song download, while it is still there. */
         private fun downloadedSongUri(videoId: String): Uri? {

@@ -1,0 +1,63 @@
+name: Fork APK Build
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build_apk:
+    name: Build Installable APK
+    if: github.repository != 'Flow-Tube/Flow'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Use CI Gradle properties
+        run: mkdir -p ~/.gradle && cp .github/ci-gradle.properties ~/.gradle/gradle.properties
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run unit tests and build APK
+        run: >
+          ./gradlew :app:testGithubDebugUnitTest :app:assembleGithubNightly
+          --build-cache --stacktrace
+
+      - name: Upload Universal APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: flow-apk-universal
+          path: app/build/outputs/apk/github/nightly/app-github-universal-nightly.apk
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+      - name: Upload ARM64 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: flow-apk-arm64
+          path: app/build/outputs/apk/github/nightly/app-github-arm64-v8a-nightly.apk
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

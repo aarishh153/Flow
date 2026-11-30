@@ -9,6 +9,8 @@ import io.github.aedev.flow.data.repository.SponsorBlockRepository
 import io.github.aedev.flow.data.repository.YouTubeRepository
 import io.github.aedev.flow.data.video.DownloadedVideo
 import io.github.aedev.flow.data.video.VideoDownloadManager
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
+import io.github.aedev.flow.data.wellbeing.YouTubeBannedException
 import io.github.aedev.flow.di.IoDispatcher
 import io.github.aedev.flow.di.NetworkIoDispatcher
 import io.github.aedev.flow.player.quality.FrameRateLimit
@@ -87,6 +89,19 @@ class PlaybackLoadResolver
                             loudnessGainDb = localCopy.loudnessGainDb,
                         ),
                     )
+                    return
+                }
+
+                if (YouTubeBanRuntime.isBannedNow()) {
+                    if (isCurrent()) {
+                        onStep(
+                            ResolvedPlayback.Failed(
+                                failure = PlaybackFailure.EXTRACTION,
+                                cause = YouTubeBannedException(),
+                                relatedVideos = emptyList(),
+                            ),
+                        )
+                    }
                     return
                 }
 

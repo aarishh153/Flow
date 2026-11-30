@@ -96,6 +96,9 @@ import io.github.aedev.flow.player.musicvideo.MusicVideoSwitch
 import io.github.aedev.flow.player.reorderAround
 import io.github.aedev.flow.player.restoredMusicQueue
 import io.github.aedev.flow.player.sessionArtworkBitmapLoader
+import io.github.aedev.flow.data.download.LocalCopyDataSource
+import io.github.aedev.flow.data.localmedia.LocalMediaIds
+import io.github.aedev.flow.data.wellbeing.YouTubeBanRuntime
 import io.github.aedev.flow.player.stream.ClientGateTracker
 import io.github.aedev.flow.player.stream.PlaybackBlock
 import io.github.aedev.flow.service.auto.AutoBrowseTree
@@ -743,6 +746,27 @@ class Media3MusicService : MediaLibraryService() {
                     if (playWhenReady) {
                         pausedForMute = false
                         updateOffload { it.copy(pausedLong = false) }
+                        val item = player.currentMediaItem
+                        val mediaId = item?.mediaId
+                        val scheme = item?.localConfiguration?.uri?.scheme
+                        val isDeviceUri = scheme in LocalCopyDataSource.DEVICE_SCHEMES
+                        if (mediaId != null && !isDeviceUri && !LocalMediaIds.isLocal(mediaId) && YouTubeBanRuntime.isBannedNow()) {
+                            lifecycleScope.launch {
+                                val offline =
+                                    withContext(Dispatchers.IO) {
+                                        downloadUtil.isDownloadedSong(mediaId) || legacySongs.isCachedForOffline(mediaId)
+                                    }
+                                if (
+                                    !offline &&
+                                    player.playWhenReady &&
+                                    player.currentMediaItem?.mediaId == mediaId &&
+                                    YouTubeBanRuntime.isBannedNow()
+                                ) {
+                                    player.pause()
+                                    notifyMusicWarning(getString(R.string.error_youtube_banned))
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1007,6 +1031,12 @@ class Media3MusicService : MediaLibraryService() {
         lastPlaybackErrorAtMap[mediaId] = System.currentTimeMillis()
         lifecycleScope.launch {
             playbackErrorLog.add(mediaId, error.errorCodeName, retryCountMap.getOrDefault(mediaId, 0))
+        }
+
+        if (MusicLoadErrorPolicy.isYouTubeBanned(error)) {
+            Log.w(TAG, "$mediaId blocked by quiet window")
+            handleFinalFailure(failed, getString(R.string.error_youtube_banned), keepSkipping = false)
+            return
         }
 
         if (MusicLoadErrorPolicy.isUnavailable(error)) {
