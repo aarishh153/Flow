@@ -181,71 +181,65 @@ jobs:
           patch("app/src/main/java/io/github/aedev/flow/ui/screens/settings/about/AboutScreen.kt", [
               ("import android.os.Build",
                "import android.app.TimePickerDialog\nimport android.os.Build\nimport android.widget.Toast"),
-              ("import androidx.compose.foundation.background",
-               "import androidx.compose.foundation.background\nimport androidx.compose.foundation.clickable\nimport androidx.compose.foundation.interaction.MutableInteractionSource\nimport androidx.compose.foundation.layout.Row"),
+              ("import androidx.compose.foundation.layout.Arrangement",
+               "import androidx.compose.foundation.layout.Arrangement\nimport androidx.compose.foundation.layout.Row"),
               ("import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
                "import androidx.compose.material3.AlertDialog\nimport androidx.compose.material3.ExperimentalMaterial3ExpressiveApi\nimport androidx.compose.material3.OutlinedButton\nimport androidx.compose.material3.Switch\nimport androidx.compose.material3.TextButton"),
-              ("import androidx.compose.runtime.mutableStateOf",
-               "import androidx.compose.runtime.mutableIntStateOf\nimport androidx.compose.runtime.mutableStateOf"),
               ("import io.github.aedev.flow.R",
                "import io.github.aedev.flow.R\nimport io.github.aedev.flow.player.PlaybackTimeGate\nimport java.util.Locale"),
-              ("private enum class AboutDialog { CHANGELOG, DEVICE, NOTICES }",
-               "private enum class AboutDialog { CHANGELOG, DEVICE, NOTICES, TIME_GATE }"),
-              ('item("about.header") { AboutHeader() }',
-               'item("about.header") { AboutHeader(onUnlockTimeGate = { dialog = AboutDialog.TIME_GATE }) }'),
-              ("        AboutDialog.NOTICES -> NoticesDialog(onDismiss = { dialog = null })\n        null -> Unit",
-               "        AboutDialog.NOTICES -> NoticesDialog(onDismiss = { dialog = null })\n        AboutDialog.TIME_GATE -> TimeGateSettingsDialog(onDismiss = { dialog = null })\n        null -> Unit"),
-              ("private fun AboutHeader() {",
-               "private fun AboutHeader(onUnlockTimeGate: () -> Unit) {\n    var versionTapCount by remember { mutableIntStateOf(0) }"),
-              ('        Text(\n            text = stringResource(R.string.v_version_template, version?.first ?: unknown, version?.second ?: "0"),\n            style = MaterialTheme.typography.bodyMedium,\n            color = MaterialTheme.colorScheme.onSurfaceVariant,\n        )',
-               '        Text(\n            text = stringResource(R.string.v_version_template, version?.first ?: unknown, version?.second ?: "0"),\n            style = MaterialTheme.typography.bodyMedium,\n            color = MaterialTheme.colorScheme.onSurfaceVariant,\n            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { versionTapCount += 1; if (versionTapCount >= 7) { versionTapCount = 0; onUnlockTimeGate() } },\n        )'),
-              ("    }\n}\n",
-               '    }\n}\n\n'
-               'private fun formatTime12h(hour: Int, minute: Int): String {\n'
-               '    val amPm = if (hour < 12) "AM" else "PM"\n'
-               '    val h12 = when { hour == 0 -> 12; hour > 12 -> hour - 12; else -> hour }\n'
-               '    return String.format(Locale.US, "%02d:%02d %s", h12, minute, amPm)\n'
-               '}\n\n'
-               '@Composable\n'
-               'private fun TimeGateSettingsDialog(onDismiss: () -> Unit) {\n'
-               '    val context = LocalContext.current\n'
-               '    val initial = remember { PlaybackTimeGate.getConfig(context) }\n'
-               '    var enabled by remember { mutableStateOf(initial.enabled) }\n'
-               '    var startHour by remember { mutableIntStateOf(initial.startHour) }\n'
-               '    var startMinute by remember { mutableIntStateOf(initial.startMinute) }\n'
-               '    var endHour by remember { mutableIntStateOf(initial.endHour) }\n'
-               '    var endMinute by remember { mutableIntStateOf(initial.endMinute) }\n'
-               '    AlertDialog(\n'
-               '        onDismissRequest = onDismiss,\n'
-               '        title = { Text("Playback Time Lock") },\n'
-               '        text = {\n'
-               '            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {\n'
-               '                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {\n'
-               '                    Text("Enable block", style = MaterialTheme.typography.bodyLarge)\n'
-               '                    Switch(checked = enabled, onCheckedChange = { enabled = it })\n'
-               '                }\n'
-               '                OutlinedButton(onClick = { TimePickerDialog(context, { _, h, m -> startHour = h; startMinute = m }, startHour, startMinute, false).show() }, modifier = Modifier.fillMaxWidth()) {\n'
-               '                    Text("Start Time: ${formatTime12h(startHour, startMinute)}")\n'
-               '                }\n'
-               '                OutlinedButton(onClick = { TimePickerDialog(context, { _, h, m -> endHour = h; endMinute = m }, endHour, endMinute, false).show() }, modifier = Modifier.fillMaxWidth()) {\n'
-               '                    Text("End Time: ${formatTime12h(endHour, endMinute)}")\n'
-               '                }\n'
-               '                TextButton(onClick = { enabled = true; startHour = PlaybackTimeGate.DEFAULT_START_HOUR; startMinute = PlaybackTimeGate.DEFAULT_START_MINUTE; endHour = PlaybackTimeGate.DEFAULT_END_HOUR; endMinute = PlaybackTimeGate.DEFAULT_END_MINUTE }, modifier = Modifier.fillMaxWidth()) {\n'
-               '                    Text("Reset Default (08:00 PM - 10:00 PM)")\n'
-               '                }\n'
-               '            }\n'
-               '        },\n'
-               '        confirmButton = {\n'
-               '            TextButton(onClick = {\n'
-               '                PlaybackTimeGate.saveConfig(context, PlaybackTimeGate.Config(enabled, startHour, startMinute, endHour, endMinute))\n'
-               '                Toast.makeText(context, if (enabled) "Saved: ${formatTime12h(startHour, startMinute)} - ${formatTime12h(endHour, endMinute)}" else "Time lock disabled", Toast.LENGTH_SHORT).show()\n'
-               '                onDismiss()\n'
-               '            }) { Text("Save") }\n'
-               '        },\n'
-               '        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },\n'
-               '    )\n'
-               '}\n'),
+              ("AboutDialog.QUIET_SCHEDULE -> QuietScheduleDialog(onDismiss = { dialog = null })",
+               "AboutDialog.QUIET_SCHEDULE -> TimeGateSettingsDialog(onDismiss = { dialog = null })"),
           ])
+
+          about_p = Path("app/src/main/java/io/github/aedev/flow/ui/screens/settings/about/AboutScreen.kt")
+          about_p.write_text(
+              about_p.read_text(encoding="utf-8") +
+              '\nprivate fun formatTime12h(hour: Int, minute: Int): String {\n'
+              '    val amPm = if (hour < 12) "AM" else "PM"\n'
+              '    val h12 = when { hour == 0 -> 12; hour > 12 -> hour - 12; else -> hour }\n'
+              '    return String.format(Locale.US, "%02d:%02d %s", h12, minute, amPm)\n'
+              '}\n\n'
+              '@Composable\n'
+              'private fun TimeGateSettingsDialog(onDismiss: () -> Unit) {\n'
+              '    val context = LocalContext.current\n'
+              '    val initial = remember { PlaybackTimeGate.getConfig(context) }\n'
+              '    var enabled by remember { mutableStateOf(initial.enabled) }\n'
+              '    var startHour by remember { mutableIntStateOf(initial.startHour) }\n'
+              '    var startMinute by remember { mutableIntStateOf(initial.startMinute) }\n'
+              '    var endHour by remember { mutableIntStateOf(initial.endHour) }\n'
+              '    var endMinute by remember { mutableIntStateOf(initial.endMinute) }\n'
+              '    AlertDialog(\n'
+              '        onDismissRequest = onDismiss,\n'
+              '        title = { Text("Playback Time Lock") },\n'
+              '        text = {\n'
+              '            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {\n'
+              '                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {\n'
+              '                    Text("Enable block", style = MaterialTheme.typography.bodyLarge)\n'
+              '                    Switch(checked = enabled, onCheckedChange = { enabled = it })\n'
+              '                }\n'
+              '                OutlinedButton(onClick = { TimePickerDialog(context, { _, h, m -> startHour = h; startMinute = m }, startHour, startMinute, false).show() }, modifier = Modifier.fillMaxWidth()) {\n'
+              '                    Text("Start Time: ${formatTime12h(startHour, startMinute)}")\n'
+              '                }\n'
+              '                OutlinedButton(onClick = { TimePickerDialog(context, { _, h, m -> endHour = h; endMinute = m }, endHour, endMinute, false).show() }, modifier = Modifier.fillMaxWidth()) {\n'
+              '                    Text("End Time: ${formatTime12h(endHour, endMinute)}")\n'
+              '                }\n'
+              '                TextButton(onClick = { enabled = true; startHour = PlaybackTimeGate.DEFAULT_START_HOUR; startMinute = PlaybackTimeGate.DEFAULT_START_MINUTE; endHour = PlaybackTimeGate.DEFAULT_END_HOUR; endMinute = PlaybackTimeGate.DEFAULT_END_MINUTE }, modifier = Modifier.fillMaxWidth()) {\n'
+              '                    Text("Reset Default (08:00 PM - 10:00 PM)")\n'
+              '                }\n'
+              '            }\n'
+              '        },\n'
+              '        confirmButton = {\n'
+              '            TextButton(onClick = {\n'
+              '                PlaybackTimeGate.saveConfig(context, PlaybackTimeGate.Config(enabled, startHour, startMinute, endHour, endMinute))\n'
+              '                Toast.makeText(context, if (enabled) "Saved: ${formatTime12h(startHour, startMinute)} - ${formatTime12h(endHour, endMinute)}" else "Time lock disabled", Toast.LENGTH_SHORT).show()\n'
+              '                onDismiss()\n'
+              '            }) { Text("Save") }\n'
+              '        },\n'
+              '        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },\n'
+              '    )\n'
+              '}\n',
+              encoding="utf-8",
+          )
           print("All v2 patches verified and applied.")
 
       - name: Set up JDK 21
