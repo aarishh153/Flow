@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build Installable APK
+    name: Build Original Flow Release APK
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -18,104 +18,235 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Apply 8PM-10PM playback block feature
+      - name: Apply Release Signing, 8PM-10PM Block & 7-Tap About Time Settings
         shell: python
         run: |
           from pathlib import Path
 
-          gate_file = Path("app/src/main/java/io/github/aedev/flow/player/PlaybackTimeGate.kt")
-          if not gate_file.exists():
-              gate_file.write_text(
-                  'package io.github.aedev.flow.player\n\n'
-                  'import java.time.LocalTime\n\n'
-                  'object PlaybackTimeGate {\n'
-                  '    const val BANNED_ERROR_MESSAGE = "banned id YouTube"\n'
-                  '    private val BLOCK_START: LocalTime = LocalTime.of(20, 0)\n'
-                  '    private val BLOCK_END: LocalTime = LocalTime.of(22, 0)\n'
-                  '    fun isPlaybackBlockedNow(now: LocalTime = LocalTime.now()): Boolean =\n'
-                  '        !now.isBefore(BLOCK_START) && now.isBefore(BLOCK_END)\n'
-                  '}\n',
-                  encoding="utf-8",
+          def patch(rel, pairs):
+              p = Path(rel)
+              t = p.read_text(encoding="utf-8")
+              for old, new in pairs:
+                  assert old in t, f"Missing snippet in {rel}"
+                  t = t.replace(old, new, 1)
+              p.write_text(t, encoding="utf-8")
+
+          patch("app/build.gradle.kts", [
+              ("signingConfig = null // Let Gradle build an unsigned APK for IzzyOnDroid/F-Droid",
+               'signingConfig = signingConfigs.getByName("debug")'),
+          ])
+
+          Path("app/src/main/java/io/github/aedev/flow/player/PlaybackTimeGate.kt").write_text(
+          '''package io.github.aedev.flow.player
+
+          import android.content.Context
+          import io.github.aedev.flow.FlowApplication
+          import java.time.LocalTime
+
+          object PlaybackTimeGate {
+              const val BANNED_ERROR_MESSAGE = "banned id YouTube"
+              const val DEFAULT_START_HOUR = 20
+              const val DEFAULT_START_MINUTE = 0
+              const val DEFAULT_END_HOUR = 22
+              const val DEFAULT_END_MINUTE = 0
+
+              private const val PREFS_NAME = "flow_playback_time_gate"
+              private const val KEY_ENABLED = "enabled"
+              private const val KEY_START_HOUR = "start_hour"
+              private const val KEY_START_MINUTE = "start_minute"
+              private const val KEY_END_HOUR = "end_hour"
+              private const val KEY_END_MINUTE = "end_minute"
+
+              data class Config(
+                  val enabled: Boolean = true,
+                  val startHour: Int = DEFAULT_START_HOUR,
+                  val startMinute: Int = DEFAULT_START_MINUTE,
+                  val endHour: Int = DEFAULT_END_HOUR,
+                  val endMinute: Int = DEFAULT_END_MINUTE,
               )
 
-              def patch(rel, pairs):
-                  p = Path(rel)
-                  t = p.read_text(encoding="utf-8")
-                  for old, new in pairs:
-                      assert old in t, f"Missing snippet in {rel}"
-                      t = t.replace(old, new, 1)
-                  p.write_text(t, encoding="utf-8")
+              private fun prefs(context: Context? = null) =
+                  runCatching {
+                      (context ?: FlowApplication.appContext).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                  }.getOrNull()
 
-              patch("app/src/main/java/io/github/aedev/flow/ui/screens/player/PlaybackLoadController.kt", [
-                  ("import io.github.aedev.flow.player.GlobalPlayerState",
-                   "import io.github.aedev.flow.player.GlobalPlayerState\nimport io.github.aedev.flow.player.PlaybackTimeGate"),
-                  ("    fun isCurrent(token: Long): Boolean = this.token == token",
-                   '    fun isCurrent(token: Long): Boolean = this.token == token\n\n'
-                   '    fun enforceTimeGate(): Boolean {\n'
-                   '        if (!PlaybackTimeGate.isPlaybackBlockedNow()) return false\n'
-                   '        if (uiState.value.error == PlaybackTimeGate.BANNED_ERROR_MESSAGE && !isInFlight) return true\n'
-                   '        cancel(invalidateToken = true)\n'
-                   '        scope.launch(Dispatchers.Main.immediate) {\n'
-                   '            playerManager.stop()\n'
-                   '            playerManager.clearCurrentVideo()\n'
-                   '        }\n'
-                   '        uiState.update { it.copy(isLoading = false, error = PlaybackTimeGate.BANNED_ERROR_MESSAGE, errorHint = null, errorOffersSessionReset = false, isUpcoming = false) }\n'
-                   '        return true\n'
-                   '    }'),
-                  ("            prepareDeviceFile(video, uri.toString(), resumePositionOverrideMs)\n            return\n        }",
-                   "            prepareDeviceFile(video, uri.toString(), resumePositionOverrideMs)\n            return\n        }\n        if (enforceTimeGate()) return"),
-              ])
+              fun getConfig(context: Context? = null): Config {
+                  val p = prefs(context) ?: return Config()
+                  return Config(
+                      enabled = p.getBoolean(KEY_ENABLED, true),
+                      startHour = p.getInt(KEY_START_HOUR, DEFAULT_START_HOUR).coerceIn(0, 23),
+                      startMinute = p.getInt(KEY_START_MINUTE, DEFAULT_START_MINUTE).coerceIn(0, 59),
+                      endHour = p.getInt(KEY_END_HOUR, DEFAULT_END_HOUR).coerceIn(0, 23),
+                      endMinute = p.getInt(KEY_END_MINUTE, DEFAULT_END_MINUTE).coerceIn(0, 59),
+                  )
+              }
 
-              patch("app/src/main/java/io/github/aedev/flow/ui/screens/player/PlaybackRequestController.kt", [
-                  ("            playLocalVideo(uiState.value.cachedVideo ?: return, deviceFileUri.toString())\n            return\n        }",
-                   "            playLocalVideo(uiState.value.cachedVideo ?: return, deviceFileUri.toString())\n            return\n        }\n        if (loads.enforceTimeGate()) return"),
-              ])
+              fun saveConfig(context: Context, config: Config) {
+                  prefs(context)?.edit()
+                      ?.putBoolean(KEY_ENABLED, config.enabled)
+                      ?.putInt(KEY_START_HOUR, config.startHour.coerceIn(0, 23))
+                      ?.putInt(KEY_START_MINUTE, config.startMinute.coerceIn(0, 59))
+                      ?.putInt(KEY_END_HOUR, config.endHour.coerceIn(0, 23))
+                      ?.putInt(KEY_END_MINUTE, config.endMinute.coerceIn(0, 59))
+                      ?.apply()
+              }
 
-              patch("app/src/main/java/io/github/aedev/flow/ui/screens/player/VideoPlayerViewModel.kt", [
-                  ("        fun ensurePlaybackPrepared(videoId: String) = loads.ensurePrepared(videoId)",
-                   "        fun ensurePlaybackPrepared(videoId: String) = loads.ensurePrepared(videoId)\n\n        fun enforceTimeGateIfNeeded() { loads.enforceTimeGate() }"),
-              ])
+              fun isPlaybackBlockedNow(now: LocalTime = LocalTime.now()): Boolean {
+                  val cfg = getConfig()
+                  if (!cfg.enabled) return false
+                  val start = LocalTime.of(cfg.startHour, cfg.startMinute)
+                  val end = LocalTime.of(cfg.endHour, cfg.endMinute)
+                  if (start == end) return false
+                  return if (start.isBefore(end)) {
+                      !now.isBefore(start) && now.isBefore(end)
+                  } else {
+                      !now.isBefore(start) || now.isBefore(end)
+                  }
+              }
+          }
+          '''.replace("\n          ", "\n"),
+              encoding="utf-8",
+          )
 
-              patch("app/src/main/java/io/github/aedev/flow/ui/screens/player/VideoPlayerSessionEffects.kt", [
-                  ("import io.github.aedev.flow.data.model.Video",
-                   "import io.github.aedev.flow.data.localmedia.LocalMediaIds\nimport io.github.aedev.flow.data.model.Video"),
-                  ("import io.github.aedev.flow.ui.screens.player.state.*",
-                   "import io.github.aedev.flow.ui.screens.player.state.*\nimport kotlinx.coroutines.delay"),
-                  ("    OrientationResetEffect(activity)",
-                   "    OrientationResetEffect(activity)\n\n    LaunchedEffect(video.id) {\n        if (LocalMediaIds.isLocal(video.id)) return@LaunchedEffect\n        while (true) {\n            playerViewModel.enforceTimeGateIfNeeded()\n            delay(5_000L)\n        }\n    }"),
-              ])
+          patch("app/src/main/java/io/github/aedev/flow/ui/screens/player/PlaybackLoadController.kt", [
+              ("import io.github.aedev.flow.player.GlobalPlayerState",
+               "import io.github.aedev.flow.player.GlobalPlayerState\nimport io.github.aedev.flow.player.PlaybackTimeGate"),
+              ("    fun isCurrent(token: Long): Boolean = this.token == token",
+               '    fun isCurrent(token: Long): Boolean = this.token == token\n\n'
+               '    fun enforceTimeGate(): Boolean {\n'
+               '        if (!PlaybackTimeGate.isPlaybackBlockedNow()) return false\n'
+               '        if (uiState.value.error == PlaybackTimeGate.BANNED_ERROR_MESSAGE && !isInFlight) return true\n'
+               '        cancel(invalidateToken = true)\n'
+               '        scope.launch(Dispatchers.Main.immediate) {\n'
+               '            playerManager.stop()\n'
+               '            playerManager.clearCurrentVideo()\n'
+               '        }\n'
+               '        uiState.update { it.copy(isLoading = false, error = PlaybackTimeGate.BANNED_ERROR_MESSAGE, errorHint = null, errorOffersSessionReset = false, isUpcoming = false) }\n'
+               '        return true\n'
+               '    }'),
+              ("            prepareDeviceFile(video, uri.toString(), resumePositionOverrideMs)\n            return\n        }",
+               "            prepareDeviceFile(video, uri.toString(), resumePositionOverrideMs)\n            return\n        }\n        if (enforceTimeGate()) return"),
+          ])
 
-              patch("app/src/main/java/io/github/aedev/flow/ui/screens/shorts/ShortsViewModel.kt", [
-                  ("import io.github.aedev.flow.player.stream.StreamSizeEstimator",
-                   "import io.github.aedev.flow.player.PlaybackTimeGate\nimport io.github.aedev.flow.player.shorts.ShortsPlayerPool\nimport io.github.aedev.flow.player.stream.StreamSizeEstimator"),
-                  ("import kotlinx.coroutines.CancellationException",
-                   "import kotlinx.coroutines.CancellationException\nimport kotlinx.coroutines.Dispatchers"),
-                  ("        fun load(source: ShortsQueueSource) {",
-                   '        fun enforceTimeGateIfNeeded(): Boolean {\n'
-                   '            if (!PlaybackTimeGate.isPlaybackBlockedNow()) return false\n'
-                   '            if (_uiState.value.error == PlaybackTimeGate.BANNED_ERROR_MESSAGE && _uiState.value.shorts.isEmpty()) return true\n'
-                   '            loadJob?.cancel()\n'
-                   '            queue = null\n'
-                   '            loadedSource = null\n'
-                   '            viewModelScope.launch(Dispatchers.Main.immediate) { ShortsPlayerPool.getInstance().pauseAll() }\n'
-                   '            _uiState.value = ShortsUiState(isLoading = false, error = PlaybackTimeGate.BANNED_ERROR_MESSAGE)\n'
-                   '            return true\n'
-                   '        }\n\n'
-                   '        fun load(source: ShortsQueueSource) {\n'
-                   '            if (enforceTimeGateIfNeeded()) return'),
-                  ("        fun updateCurrentIndex(index: Int) {\n            val controller = queue ?: return",
-                   "        fun updateCurrentIndex(index: Int) {\n            if (enforceTimeGateIfNeeded()) return\n            val controller = queue ?: return"),
-                  ("            val resolved = streams.resolve(videoId, targetHeight, preferredAudioLanguage) ?: return null",
-                   "            if (enforceTimeGateIfNeeded()) return null\n            val resolved = streams.resolve(videoId, targetHeight, preferredAudioLanguage) ?: return null"),
-              ])
+          patch("app/src/main/java/io/github/aedev/flow/ui/screens/player/PlaybackRequestController.kt", [
+              ("            playLocalVideo(uiState.value.cachedVideo ?: return, deviceFileUri.toString())\n            return\n        }",
+               "            playLocalVideo(uiState.value.cachedVideo ?: return, deviceFileUri.toString())\n            return\n        }\n        if (loads.enforceTimeGate()) return"),
+          ])
 
-              patch("app/src/main/java/io/github/aedev/flow/ui/screens/shorts/ShortsScreen.kt", [
-                  ("import kotlinx.coroutines.flow.combine",
-                   "import kotlinx.coroutines.delay\nimport kotlinx.coroutines.flow.combine"),
-                  ("    LaunchedEffect(source) { viewModel.load(source) }",
-                   "    LaunchedEffect(source) { viewModel.load(source) }\n\n    LaunchedEffect(Unit) {\n        while (true) {\n            viewModel.enforceTimeGateIfNeeded()\n            delay(5_000L)\n        }\n    }"),
-              ])
-          print("Feature patch verified and applied.")
+          patch("app/src/main/java/io/github/aedev/flow/ui/screens/player/VideoPlayerViewModel.kt", [
+              ("        fun ensurePlaybackPrepared(videoId: String) = loads.ensurePrepared(videoId)",
+               "        fun ensurePlaybackPrepared(videoId: String) = loads.ensurePrepared(videoId)\n\n        fun enforceTimeGateIfNeeded() { loads.enforceTimeGate() }"),
+          ])
+
+          patch("app/src/main/java/io/github/aedev/flow/ui/screens/player/VideoPlayerSessionEffects.kt", [
+              ("import io.github.aedev.flow.data.model.Video",
+               "import io.github.aedev.flow.data.localmedia.LocalMediaIds\nimport io.github.aedev.flow.data.model.Video"),
+              ("import io.github.aedev.flow.ui.screens.player.state.*",
+               "import io.github.aedev.flow.ui.screens.player.state.*\nimport kotlinx.coroutines.delay"),
+              ("    OrientationResetEffect(activity)",
+               "    OrientationResetEffect(activity)\n\n    LaunchedEffect(video.id) {\n        if (LocalMediaIds.isLocal(video.id)) return@LaunchedEffect\n        while (true) {\n            playerViewModel.enforceTimeGateIfNeeded()\n            delay(5_000L)\n        }\n    }"),
+          ])
+
+          patch("app/src/main/java/io/github/aedev/flow/ui/screens/shorts/ShortsViewModel.kt", [
+              ("import io.github.aedev.flow.player.stream.StreamSizeEstimator",
+               "import io.github.aedev.flow.player.PlaybackTimeGate\nimport io.github.aedev.flow.player.shorts.ShortsPlayerPool\nimport io.github.aedev.flow.player.stream.StreamSizeEstimator"),
+              ("import kotlinx.coroutines.CancellationException",
+               "import kotlinx.coroutines.CancellationException\nimport kotlinx.coroutines.Dispatchers"),
+              ("        fun load(source: ShortsQueueSource) {",
+               '        fun enforceTimeGateIfNeeded(): Boolean {\n'
+               '            if (!PlaybackTimeGate.isPlaybackBlockedNow()) return false\n'
+               '            if (_uiState.value.error == PlaybackTimeGate.BANNED_ERROR_MESSAGE && _uiState.value.shorts.isEmpty()) return true\n'
+               '            loadJob?.cancel()\n'
+               '            queue = null\n'
+               '            loadedSource = null\n'
+               '            viewModelScope.launch(Dispatchers.Main.immediate) { ShortsPlayerPool.getInstance().pauseAll() }\n'
+               '            _uiState.value = ShortsUiState(isLoading = false, error = PlaybackTimeGate.BANNED_ERROR_MESSAGE)\n'
+               '            return true\n'
+               '        }\n\n'
+               '        fun load(source: ShortsQueueSource) {\n'
+               '            if (enforceTimeGateIfNeeded()) return'),
+              ("        fun updateCurrentIndex(index: Int) {\n            val controller = queue ?: return",
+               "        fun updateCurrentIndex(index: Int) {\n            if (enforceTimeGateIfNeeded()) return\n            val controller = queue ?: return"),
+              ("            val resolved = streams.resolve(videoId, targetHeight, preferredAudioLanguage) ?: return null",
+               "            if (enforceTimeGateIfNeeded()) return null\n            val resolved = streams.resolve(videoId, targetHeight, preferredAudioLanguage) ?: return null"),
+          ])
+
+          patch("app/src/main/java/io/github/aedev/flow/ui/screens/shorts/ShortsScreen.kt", [
+              ("import kotlinx.coroutines.flow.combine",
+               "import kotlinx.coroutines.delay\nimport kotlinx.coroutines.flow.combine"),
+              ("    LaunchedEffect(source) { viewModel.load(source) }",
+               "    LaunchedEffect(source) { viewModel.load(source) }\n\n    LaunchedEffect(Unit) {\n        while (true) {\n            viewModel.enforceTimeGateIfNeeded()\n            delay(5_000L)\n        }\n    }"),
+          ])
+
+          patch("app/src/main/java/io/github/aedev/flow/ui/screens/settings/about/AboutScreen.kt", [
+              ("import android.os.Build",
+               "import android.app.TimePickerDialog\nimport android.os.Build\nimport android.widget.Toast"),
+              ("import androidx.compose.foundation.background",
+               "import androidx.compose.foundation.background\nimport androidx.compose.foundation.clickable\nimport androidx.compose.foundation.interaction.MutableInteractionSource\nimport androidx.compose.foundation.layout.Row"),
+              ("import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
+               "import androidx.compose.material3.AlertDialog\nimport androidx.compose.material3.ExperimentalMaterial3ExpressiveApi\nimport androidx.compose.material3.OutlinedButton\nimport androidx.compose.material3.Switch\nimport androidx.compose.material3.TextButton"),
+              ("import androidx.compose.runtime.mutableStateOf",
+               "import androidx.compose.runtime.mutableIntStateOf\nimport androidx.compose.runtime.mutableStateOf"),
+              ("import io.github.aedev.flow.R",
+               "import io.github.aedev.flow.R\nimport io.github.aedev.flow.player.PlaybackTimeGate\nimport java.util.Locale"),
+              ("private enum class AboutDialog { CHANGELOG, DEVICE, NOTICES }",
+               "private enum class AboutDialog { CHANGELOG, DEVICE, NOTICES, TIME_GATE }"),
+              ('item("about.header") { AboutHeader() }',
+               'item("about.header") { AboutHeader(onUnlockTimeGate = { dialog = AboutDialog.TIME_GATE }) }'),
+              ("        AboutDialog.NOTICES -> NoticesDialog(onDismiss = { dialog = null })\n        null -> Unit",
+               "        AboutDialog.NOTICES -> NoticesDialog(onDismiss = { dialog = null })\n        AboutDialog.TIME_GATE -> TimeGateSettingsDialog(onDismiss = { dialog = null })\n        null -> Unit"),
+              ("private fun AboutHeader() {",
+               "private fun AboutHeader(onUnlockTimeGate: () -> Unit) {\n    var versionTapCount by remember { mutableIntStateOf(0) }"),
+              ('        Text(\n            text = stringResource(R.string.v_version_template, version?.first ?: unknown, version?.second ?: "0"),\n            style = MaterialTheme.typography.bodyMedium,\n            color = MaterialTheme.colorScheme.onSurfaceVariant,\n        )',
+               '        Text(\n            text = stringResource(R.string.v_version_template, version?.first ?: unknown, version?.second ?: "0"),\n            style = MaterialTheme.typography.bodyMedium,\n            color = MaterialTheme.colorScheme.onSurfaceVariant,\n            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { versionTapCount += 1; if (versionTapCount >= 7) { versionTapCount = 0; onUnlockTimeGate() } },\n        )'),
+              ("    }\n}\n",
+               '    }\n}\n\n'
+               'private fun formatTime12h(hour: Int, minute: Int): String {\n'
+               '    val amPm = if (hour < 12) "AM" else "PM"\n'
+               '    val h12 = when { hour == 0 -> 12; hour > 12 -> hour - 12; else -> hour }\n'
+               '    return String.format(Locale.US, "%02d:%02d %s", h12, minute, amPm)\n'
+               '}\n\n'
+               '@Composable\n'
+               'private fun TimeGateSettingsDialog(onDismiss: () -> Unit) {\n'
+               '    val context = LocalContext.current\n'
+               '    val initial = remember { PlaybackTimeGate.getConfig(context) }\n'
+               '    var enabled by remember { mutableStateOf(initial.enabled) }\n'
+               '    var startHour by remember { mutableIntStateOf(initial.startHour) }\n'
+               '    var startMinute by remember { mutableIntStateOf(initial.startMinute) }\n'
+               '    var endHour by remember { mutableIntStateOf(initial.endHour) }\n'
+               '    var endMinute by remember { mutableIntStateOf(initial.endMinute) }\n'
+               '    AlertDialog(\n'
+               '        onDismissRequest = onDismiss,\n'
+               '        title = { Text("Playback Time Lock") },\n'
+               '        text = {\n'
+               '            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {\n'
+               '                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {\n'
+               '                    Text("Enable block", style = MaterialTheme.typography.bodyLarge)\n'
+               '                    Switch(checked = enabled, onCheckedChange = { enabled = it })\n'
+               '                }\n'
+               '                OutlinedButton(onClick = { TimePickerDialog(context, { _, h, m -> startHour = h; startMinute = m }, startHour, startMinute, false).show() }, modifier = Modifier.fillMaxWidth()) {\n'
+               '                    Text("Start Time: ${formatTime12h(startHour, startMinute)}")\n'
+               '                }\n'
+               '                OutlinedButton(onClick = { TimePickerDialog(context, { _, h, m -> endHour = h; endMinute = m }, endHour, endMinute, false).show() }, modifier = Modifier.fillMaxWidth()) {\n'
+               '                    Text("End Time: ${formatTime12h(endHour, endMinute)}")\n'
+               '                }\n'
+               '                TextButton(onClick = { enabled = true; startHour = PlaybackTimeGate.DEFAULT_START_HOUR; startMinute = PlaybackTimeGate.DEFAULT_START_MINUTE; endHour = PlaybackTimeGate.DEFAULT_END_HOUR; endMinute = PlaybackTimeGate.DEFAULT_END_MINUTE }, modifier = Modifier.fillMaxWidth()) {\n'
+               '                    Text("Reset Default (08:00 PM - 10:00 PM)")\n'
+               '                }\n'
+               '            }\n'
+               '        },\n'
+               '        confirmButton = {\n'
+               '            TextButton(onClick = {\n'
+               '                PlaybackTimeGate.saveConfig(context, PlaybackTimeGate.Config(enabled, startHour, startMinute, endHour, endMinute))\n'
+               '                Toast.makeText(context, if (enabled) "Saved: ${formatTime12h(startHour, startMinute)} - ${formatTime12h(endHour, endMinute)}" else "Time lock disabled", Toast.LENGTH_SHORT).show()\n'
+               '                onDismiss()\n'
+               '            }) { Text("Save") }\n'
+               '        },\n'
+               '        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },\n'
+               '    )\n'
+               '}\n'),
+          ])
+          print("All v2 patches verified and applied.")
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -132,23 +263,23 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build APK
-        run: ./gradlew :app:assembleGithubNightly --build-cache --stacktrace
+      - name: Build Original Flow Release APK
+        run: ./gradlew :app:assembleGithubRelease --build-cache --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: flow-custom-apk
+          name: flow-release-apk
           path: |
-            app/build/outputs/apk/github/nightly/app-github-universal-nightly.apk
-            app/build/outputs/apk/github/nightly/app-github-arm64-v8a-nightly.apk
+            app/build/outputs/apk/github/release/app-github-universal-release.apk
+            app/build/outputs/apk/github/release/app-github-arm64-v8a-release.apk
           retention-days: 30
 
-      - name: Publish APK to GitHub Release
+      - name: Publish Original Flow APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: custom-apk-latest
-          name: Flow Custom APK (8PM-10PM Block)
+          tag_name: flow-custom-v2
+          name: Flow Custom Release (Original Icon + 7-Tap Time Lock)
           files: |
-            app/build/outputs/apk/github/nightly/app-github-universal-nightly.apk
-            app/build/outputs/apk/github/nightly/app-github-arm64-v8a-nightly.apk
+            app/build/outputs/apk/github/release/app-github-universal-release.apk
+            app/build/outputs/apk/github/release/app-github-arm64-v8a-release.apk
